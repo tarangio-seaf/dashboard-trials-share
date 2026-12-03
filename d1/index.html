@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D1 Bat records and buffers (trial)</title>
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img class="logo" src="img/seaf-wordmark-black.png" alt="SEAF">
+    <div>
+      <span class="eyebrow">D1 · Dashboard trial · Pilbara</span>
+      <h1>Bat records and buffers</h1>
+    </div>
+  </div>
+  <div class="source" role="radiogroup" aria-label="Data source">
+    <span class="label">Data</span>
+    <button type="button" data-src="mock" class="seg active" role="radio" aria-checked="true">Points file</button>
+    <button type="button" data-src="ala" class="seg" role="radio" aria-checked="false">ALA records</button>
+  </div>
+  <div class="session">
+    <a class="link" href="?load" title="Choose different CSV files. They are read in this browser, not uploaded.">Load other files</a>
+    <span class="badge">Test data · categories are random · not real</span>
+  </div>
+</header>
+
+<main>
+  <aside class="panel" id="panel">
+    <section class="hero" aria-live="polite">
+      <span class="label" id="heroLabel">Area within 10 km of a selected record</span>
+      <div class="hero-num"><span id="heroHa">–</span> <span class="unit">ha</span></div>
+      <div class="hero-sub" id="heroSub"></div>
+      <div class="stats" id="stats"></div>
+      <table class="sp-table" id="spTable"></table>
+      <details class="about">
+        <summary>About this analysis</summary>
+        <p>A buffer is drawn around every selected record. Where buffers overlap they are merged, so each hectare is counted once; the merged areas are the separate pieces that result.</p>
+        <p>Areas are counted on a 250 m grid in an equal-area projection. On the test data this is within 0.2% of the exact merged polygons (checked against shapely, 30 Nov 2026). The buffer chart uses a 1 km grid.</p>
+        <p>Records outside the PET data extent are not shown or counted. Dates before 1800 are ALA placeholders and are treated as undated.</p>
+        <p>An area with no records is not evidence that bats are absent: it may not have been surveyed.</p>
+      </details>
+    </section>
+
+    <section>
+      <span class="label">Buffer distance</span>
+      <div class="segs" id="bufferSegs" role="radiogroup" aria-label="Buffer distance">
+        <button type="button" class="seg" data-km="5">5 km</button>
+        <button type="button" class="seg active" data-km="10">10 km</button>
+        <button type="button" class="seg" data-km="25">25 km</button>
+      </div>
+      <label class="check" id="uncWrap"><input type="checkbox" id="uncChk" checked> Add each record's location uncertainty to its buffer</label>
+      <p class="note" id="uncNote"></p>
+    </section>
+
+    <section>
+      <span class="label">Species</span>
+      <div class="chips" id="spChips">
+        <button type="button" class="chip on" data-sp="GB" aria-pressed="true"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" class="sym-GB"/></svg>Ghost Bat</button>
+        <button type="button" class="chip on" data-sp="PLNB" aria-pressed="true"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.2 L11 10.5 L1 10.5 Z" class="sym-PLNB"/></svg>Pilbara Leaf-nosed Bat</button>
+      </div>
+      <p class="note" id="spNote"></p>
+    </section>
+
+    <section>
+      <span class="label">Category <span class="hint">(select any)</span></span>
+      <div class="chips" id="catChips"></div>
+      <div class="links"><button type="button" class="link" id="catAll">All</button> · <button type="button" class="link" id="catNone">None</button></div>
+    </section>
+
+    <section>
+      <span class="label">Date recorded</span>
+      <div class="dates">
+        <label>From <input type="date" id="dFrom"></label>
+        <label>To <input type="date" id="dTo"></label>
+      </div>
+      <div class="segs small" id="datePresets">
+        <button type="button" class="seg" data-yrs="1">Last year</button>
+        <button type="button" class="seg" data-yrs="5">5 years</button>
+        <button type="button" class="seg" data-yrs="10">10 years</button>
+        <button type="button" class="seg active" data-yrs="0">All dates</button>
+      </div>
+      <label class="check"><input type="checkbox" id="undatedChk" checked> Include undated records <span id="undatedN"></span></label>
+    </section>
+
+    <section>
+      <span class="label">Map</span>
+      <label class="check"><input type="checkbox" id="ptsChk" checked> Show records as points</label>
+      <p class="note">A version for proponents would hide points of sensitive species and show only buffers or grid cells.</p>
+    </section>
+
+    <section>
+      <details class="dq" open>
+        <summary class="label">Data quality: this source</summary>
+        <table id="dqTable"></table>
+      </details>
+    </section>
+
+    <section>
+      <details class="dq">
+        <summary class="label">Selected records as a table</summary>
+        <div class="rec-wrap"><table id="recTable" class="rec"></table></div>
+      </details>
+    </section>
+  </aside>
+
+  <div class="right">
+    <div id="map" aria-label="Map of bat records and merged buffers"></div>
+    <div class="charts">
+      <figure class="chart" id="cTime"><figcaption><span class="label">Records by year</span><span class="hint">drag to set dates</span></figcaption><div class="svg" id="timeSvg"></div></figure>
+      <figure class="chart" id="cCat"><figcaption><span class="label">Records by category</span><span class="hint">click to filter</span></figcaption><div class="svg" id="catSvg"></div></figure>
+      <figure class="chart wide" id="cSens"><figcaption><span class="label">Buffer distance, 1 to 50 km</span><span class="hint">same records</span></figcaption><div class="svg" id="sensSvg"></div></figure>
+    </div>
+  </div>
+</main>
+
+<footer class="status">
+  <span>Trial mock-up · not for decisions</span>
+  <span id="statusMid"></span>
+  <span>No records does not mean absent</span>
+</footer>
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<!-- Optional local build (tools/build_data.py); not in git. Without it, loader.js asks for CSV files. -->
+<script src="loader.js"></script>
+</body>
+</html>
