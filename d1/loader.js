@@ -33,8 +33,8 @@
   const FIELDS = [
     ["lat", "Latitude", true, [/^decimallatitude$/i, /^lat(itude)?$/i, /^y$/i]],
     ["lon", "Longitude", true, [/^decimallongitude$/i, /^lon(g|gitude)?$/i, /^x$/i]],
-    ["sp", "Species", false, [/^species$/i, /^spec\w*ies$/i, /^vernacularname$/i, /^scientificname$/i, /species|taxon/i]],
-    ["d", "Date", false, [/^eventdate$/i, /^date$/i, /date/i]],
+    ["sp", "Species", true, [/^species$/i, /^spec\w*ies$/i, /^vernacularname$/i, /^scientificname$/i, /species|taxon/i, /\bbat\b|animal|common\s*name/i]],
+    ["d", "Date", false, [/^eventdate$/i, /^date$/i, /date/i, /^(when|seen|observed|recorded|year)$/i]],
     ["cat", "Category", false, [/categ/i, /^cat$/i]],
     ["unc", "Location uncertainty (m)", false, [/^coordinateuncertaintyinmeters$/i, /uncertain/i]],
   ];
@@ -133,66 +133,144 @@
     el.innerHTML = `
       <div class="loader-card">
         <span class="eyebrow">D1 · Dashboard trial · Pilbara</span>
-        <h2>Load your bat records</h2>
-        <p>Choose one or more CSV files. <b>Your files are read by this browser and are not uploaded anywhere.</b> Closing the tab clears them.</p>
+        <h2>Add your bat records</h2>
+        <p>Your files stay on this computer. They are not uploaded or saved anywhere.</p>
         <label class="drop" id="drop" tabindex="0">
           <input type="file" id="fileIn" accept=".csv,text/csv" multiple>
-          <span>Drop CSV files here, or <u>browse</u></span>
-          <span class="hint">Each record needs a latitude and longitude (WGS84 decimal degrees) and a species: Ghost Bat or Pilbara Leaf-nosed Bat. ALA downloads work as they are.</span>
+          <span class="drop-main">Drop your spreadsheet (CSV) here</span>
+          <span class="drop-sub">or <u>choose files</u> · you can add more than one</span>
         </label>
+        <div class="needs">
+          <div><span class="label">Each row needs</span>
+            <ul><li><b>Where</b>: latitude and longitude in decimal degrees, e.g. <code>-21.45</code> and <code>117.82</code></li>
+                <li><b>Which bat</b>: Ghost Bat or Pilbara Leaf-nosed Bat</li></ul></div>
+          <div><span class="label">Used if present</span>
+            <ul><li><b>Date</b>, e.g. <code>15/03/2024</code></li>
+                <li><b>Category</b>, e.g. <code>Cat 2</code></li></ul></div>
+        </div>
+        <div class="help-row"><button type="button" class="link" id="tplBtn">Download a template</button>
+          <details class="help">
+            <summary>More detail</summary>
+            <ul>
+              <li><b>Coordinates</b>: latitude and longitude in decimal degrees on GDA2020, GDA94 or WGS84 (they differ by under 2 m, which doesn't matter for km buffers). Latitudes in the Pilbara are negative. Eastings and northings (MGA zones 50 and 51) aren't accepted yet: convert them first.</li>
+              <li><b>Dates</b>: <code>dd/mm/yyyy</code> or <code>yyyy-mm-dd</code>. Records without a date are kept and can be included or left out on the map.</li>
+              <li><b>Categories</b>: <code>Cat 1</code> to <code>Cat 5</code>. Anything else counts as "no category".</li>
+              <li><b>Column names</b> don't matter: common names are recognised, and you can pick the columns if not.</li>
+              <li><b>Atlas of Living Australia</b> downloads work as they are.</li>
+              <li><b>From Excel</b>: <i>File → Save As → CSV (Comma delimited)</i>.</li>
+            </ul>
+          </details>
+        </div>
         <div id="fileList"></div>
         <div class="loader-foot">
-          <span class="note" id="loadMsg"></span>
-          <button type="button" class="seg active" id="goBtn" disabled>Show dashboard</button>
+          <span class="ready" id="loadMsg"></span>
+          <button type="button" class="seg active" id="goBtn" disabled>Show map</button>
         </div>
-        <p class="note">The basemap is fetched from Esri for the area on screen; no record data is sent with it.</p>
       </div>`;
     document.body.appendChild(el);
     const input = el.querySelector("#fileIn"), drop = el.querySelector("#drop");
-    input.onchange = () => addFiles(input.files);
+    input.onchange = () => { const picked = [...input.files]; input.value = ""; addFiles(picked); };
     drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
     drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-    drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
+    drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); addFiles([...e.dataTransfer.files]); });
     el.querySelector("#goBtn").onclick = go;
+    el.querySelector("#tplBtn").onclick = downloadTemplate;
+  }
+
+  // A template made in the browser: column names and two made-up example rows, no data.
+  function downloadTemplate() {
+    const csv = ["latitude,longitude,species,date,category",
+      "-21.45,117.82,Ghost Bat,15/03/2024,Cat 2",
+      "-22.10,118.60,Pilbara Leaf-nosed Bat,02/11/2023,", ""].join(String.fromCharCode(13, 10));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "bat_records_template.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // Common coordinate mistakes, explained in plain words. Looks at up to 500 rows of the chosen columns.
+  function coordProblem(f) {
+    const pts = [];
+    for (const r of f.rows.slice(0, 500)) {
+      const y = parseFloat(r[f.map.lat]), x = parseFloat(r[f.map.lon]);
+      if (isFinite(y) && isFinite(x)) pts.push([y, x]);
+    }
+    if (!pts.length) return "The location columns don't contain numbers. Please check the latitude and longitude columns below.";
+    const most = test => pts.filter(test).length > pts.length / 2;
+    if (most(([y, x]) => Math.abs(y) > 1000 || Math.abs(x) > 1000))
+      return "These look like eastings and northings (in metres), not latitude and longitude. Please convert them to latitude and longitude in decimal degrees first.";
+    if (most(([y, x]) => x >= -45 && x <= -10 && y >= 100 && y <= 160))
+      return "Latitude and longitude look swapped. Please pick them the other way round below.";
+    if (most(([y, x]) => y >= 10 && y <= 45 && x >= 100 && x <= 160))
+      return "The latitudes are positive, but in Australia they should be negative (south of the equator). Please add a minus sign to the latitudes in your file.";
+    return null;
   }
 
   async function addFiles(list) {
     for (const file of list) {
-      if (file.size > MAX_MB * 1e6) { FILES.push({ name: file.name, error: `Larger than ${MAX_MB} MB.` }); continue; }
       FILES = FILES.filter(f => f.name !== file.name);
+      if (!/\.csv$/i.test(file.name)) { FILES.push({ name: file.name, error: /\.xlsx?$/i.test(file.name) ? "This is an Excel file. In Excel, use File → Save As → CSV, then add the CSV." : "This isn't a CSV file." }); continue; }
+      if (file.size > MAX_MB * 1e6) { FILES.push({ name: file.name, error: `This file is too large (over ${MAX_MB} MB).` }); continue; }
       FILES.push(readFile(file.name, await file.text()));
     }
     renderList();
   }
 
+  // Plain questions for the column picker
+  const ASK = { lat: "Which column has the latitude?", lon: "Which column has the longitude?", sp: "Which column says which bat it is?",
+    d: "Which column has the date? (optional)", cat: "Which column has the category? (optional)", unc: "Which column has the location accuracy, in metres? (optional)" };
+  const n0 = n => n.toLocaleString("en-AU");
+  const plural = (n, w) => `${n0(n)} ${w}${n === 1 ? "" : "s"}`;
+
+  function status(f) {
+    if (f.error) return { bad: true, msg: f.error };
+    if (f.map.lat < 0 || f.map.lon < 0) {
+      const metres = f.header.some((h, i) => /east|north|mga|utm/i.test(h) && f.rows.slice(0, 50).some(r => Math.abs(parseFloat(r[i])) > 1000));
+      if (metres)
+        return { bad: true, msg: "This file seems to use eastings and northings (in metres), not latitude and longitude. Please convert them to latitude and longitude in decimal degrees first, or pick the latitude and longitude columns below if the file has them." };
+      return { bad: true, msg: "We couldn't find where each record is. Please pick the latitude and longitude columns below." };
+    }
+    const cp = coordProblem(f);
+    if (cp) return { bad: true, msg: cp };
+    const { records, skipped } = toRecords(f);
+    if (!records.length) return { bad: true, msg: "We couldn't tell which bat each record is. Please pick the column that names the species below." };
+    const pil = records.filter(r => !r.f.includes("outside")), n = { GB: 0, PLNB: 0 };
+    pil.forEach(r => n[r.sp]++);
+    if (!pil.length) return { bad: true, msg: `None of the ${plural(records.length, "record")} are in the Pilbara, so there is nothing to map.` };
+    const what = [n.GB && `${n0(n.GB)} Ghost Bat`, n.PLNB && `${n0(n.PLNB)} Pilbara Leaf-nosed Bat`].filter(Boolean).join(" and ");
+    const out = records.length - pil.length + skipped.coords + skipped.species;
+    return { bad: false, n: pil.length, msg: `${what} record${pil.length === 1 ? "" : "s"} in the Pilbara`,
+      sub: out ? `${n0(out)} other row${out === 1 ? "" : "s"} (outside the Pilbara, other species or no location) left out` : "" };
+  }
+
   function renderList() {
     const box = document.getElementById("fileList");
+    let total = 0;
     box.innerHTML = FILES.map((f, fi) => {
-      if (f.error) return `<div class="file err"><b>${esc(f.name)}</b> ${esc(f.error)} <button type="button" class="link" data-rm="${fi}">remove</button></div>`;
-      const { records, skipped } = toRecords(f);
-      const n = { GB: 0, PLNB: 0 }; let out = 0; records.forEach(r => { n[r.sp]++; if (r.f.includes("outside")) out++; });
-      const sel = ([key, label, req]) => `<label>${label}<select data-f="${fi}" data-k="${key}">
-          <option value="-1">${req ? "choose…" : "(none)"}</option>${f.header.map((h, i) => `<option value="${i}"${f.map[key] === i ? " selected" : ""}>${esc(h || "(blank " + (i + 1) + ")")}</option>`).join("")}
+      const st = status(f);
+      if (!st.bad) total += st.n;
+      const open = !f.error && (st.bad || f.open);
+      const sel = ([key]) => `<label>${ASK[key]}<select data-f="${fi}" data-k="${key}">
+          <option value="-1">${["lat", "lon", "sp"].includes(key) ? "choose…" : "(none)"}</option>${f.header.map((h, i) => `<option value="${i}"${f.map[key] === i ? " selected" : ""}>${esc(h || "(blank column " + (i + 1) + ")")}</option>`).join("")}
         </select></label>`;
-      const miss = !(f.map.lat >= 0 && f.map.lon >= 0);
-      return `<div class="file${miss || !records.length ? " err" : ""}">
-        <div class="file-head"><b>${esc(f.name)}</b><span class="tag">${f.ala ? "ALA download" : "points file"}</span><button type="button" class="link" data-rm="${fi}">remove</button></div>
-        <div class="cols">${FIELDS.map(sel).join("")}</div>
-        <div class="file-sum">${f.rows.length.toLocaleString("en-AU")} rows → <b>${records.length.toLocaleString("en-AU")}</b> records
-          (Ghost Bat ${n.GB.toLocaleString("en-AU")}, Pilbara Leaf-nosed Bat ${n.PLNB.toLocaleString("en-AU")}; ${out.toLocaleString("en-AU")} outside the Pilbara extent)
-          ${skipped.coords ? ` · ${skipped.coords} without usable coordinates` : ""}${skipped.species ? ` · ${skipped.species} other species or unrecognised` : ""}
-          ${f.map.sp < 0 && f.spFallback ? ` · species taken from the file name` : ""}</div>
+      return `<div class="file${st.bad ? " err" : ""}">
+        <div class="file-head"><span class="mark" aria-hidden="true">${st.bad ? "!" : "✓"}</span><b>${esc(f.name)}</b>
+          <button type="button" class="link" data-rm="${fi}">remove</button></div>
+        <div class="file-msg">${esc(st.msg)}${st.sub ? `<span class="file-sub">${esc(st.sub)}</span>` : ""}</div>
+        ${f.error ? "" : open ? `<div class="cols">${FIELDS.filter(([, , req]) => req || !st.bad).map(sel).join("")}</div>${st.bad ? "" : `<button type="button" class="link small" data-tog="${fi}">hide columns</button>`}`
+          : `<button type="button" class="link small" data-tog="${fi}">check columns</button>`}
       </div>`;
     }).join("");
-    box.querySelectorAll("select").forEach(s => s.onchange = () => { FILES[+s.dataset.f].map[s.dataset.k] = +s.value; renderList(); });
+    box.querySelectorAll("select").forEach(s => s.onchange = () => { const f = FILES[+s.dataset.f]; f.map[s.dataset.k] = +s.value; f.open = true; renderList(); });
     box.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { FILES.splice(+b.dataset.rm, 1); renderList(); });
-    const usable = FILES.filter(f => !f.error).reduce((a, f) => a + toRecords(f).records.filter(r => !r.f.includes("outside")).length, 0);
-    document.getElementById("goBtn").disabled = !usable;
-    document.getElementById("loadMsg").textContent = FILES.length ? `${usable.toLocaleString("en-AU")} records inside the Pilbara extent` : "";
+    box.querySelectorAll("[data-tog]").forEach(b => b.onclick = () => { const f = FILES[+b.dataset.tog]; f.open = !f.open; renderList(); });
+    document.getElementById("goBtn").disabled = !total;
+    document.getElementById("loadMsg").textContent = total ? `${plural(total, "record")} ready to map` : "";
   }
 
   function go() {
-    root.BAT_DATA = build(FILES.filter(f => !f.error));
+    root.BAT_DATA = build(FILES.filter(f => !status(f).bad));
     document.getElementById("loader").remove();
     start();
   }

@@ -153,3 +153,29 @@ footer.status { display: flex; justify-content: space-between; align-items: cent
 .loader-foot { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 .loader-foot .seg { margin-left: auto; padding: 8px 16px; }
 .loader-foot .note { margin: 0; }
+/* simplified loader (3 Dec 2026): one plain line per file, columns only when needed */
+.drop { padding: 34px 16px; }
+.drop-main { font-size: 18px; font-weight: 600; }
+.drop-sub { color: var(--muted); font-size: 14px; }
+.help { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.help summary { cursor: pointer; text-decoration: underline; width: max-content; }
+.help p { margin: 6px 0 0; line-height: 1.45; }
+.file { font-size: 14px; }
+.file-head .mark { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-size: 12px; font-weight: 700; flex: none; }
+.file.err .mark { background: var(--earth); }
+.file-head { align-items: center; }
+.file-msg { margin: 6px 0 0 30px; line-height: 1.4; }
+.file.err .file-msg { color: var(--earth); }
+.file-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.file .cols { margin-left: 30px; grid-template-columns: repeat(2, 1fr); }
+.file .cols label { font-size: 12px; color: var(--ink); }
+.link.small { font-size: 12px; color: var(--muted); margin: 6px 0 0 30px; }
+.ready { font-size: 14px; font-weight: 600; }
+/* upload requirements (3 Dec 2026) */
+.needs { display: grid; grid-template-columns: 1.6fr 1fr; gap: 6px 24px; margin: 14px 0 0; font-size: 13px; }
+.needs .label { font-size: 10px; color: var(--muted); }
+.needs ul, .help ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.5; }
+.needs code, .help code { font-family: var(--mono); background: var(--sand); padding: 0 4px; border-radius: 3px; }
+.help-row { display: flex; gap: 18px; align-items: baseline; margin-top: 10px; font-size: 13px; }
+.help-row .help { margin: 0; flex: 1; }
+.help-row > .link { font-size: 13px; white-space: nowrap; }
